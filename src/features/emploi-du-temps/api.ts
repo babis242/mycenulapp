@@ -3358,6 +3358,41 @@ export async function getSeancesGroupees(
   return donnees;
 }
 
+// ── Lecture robuste (évite le plafond de 1000 lignes et les URL trop longues) ──
+// Un « .in(...) » avec des centaines d'identifiants peut dépasser la longueur
+// d'URL acceptée, et une requête renvoie au plus 1000 lignes : dans les deux cas
+// les liens vers les troncs communs se perdaient SANS erreur, et les cours de
+// tronc commun apparaissaient comme des UEs simples (0 h effectuée).
+// Ici on découpe en lots d'identifiants et on pagine ; toute erreur est levée.
+const TAILLE_LOT_IDS = 100;
+const TAILLE_PAGE = 1000;
+
+async function lireParLots<T>(
+  ids: string[],
+  requete: (lot: string[]) => PromiseLike<{ data: T[] | null; error: any }>
+): Promise<T[]> {
+  const resultat: T[] = [];
+  for (let i = 0; i < ids.length; i += TAILLE_LOT_IDS) {
+    const { data, error } = await requete(ids.slice(i, i + TAILLE_LOT_IDS));
+    if (error) throw error;
+    resultat.push(...(data ?? []));
+  }
+  return resultat;
+}
+
+async function lirePagine<T>(
+  requete: (debut: number, fin: number) => PromiseLike<{ data: T[] | null; error: any }>
+): Promise<T[]> {
+  const resultat: T[] = [];
+  for (let debut = 0; ; debut += TAILLE_PAGE) {
+    const { data, error } = await requete(debut, debut + TAILLE_PAGE - 1);
+    if (error) throw error;
+    resultat.push(...(data ?? []));
+    if (!data || data.length < TAILLE_PAGE) break;
+  }
+  return resultat;
+}
+
 async function chargerSeancesGroupeesDepuisSupabase(
   specialiteIds: string[],
   semaine: string
@@ -3389,10 +3424,14 @@ async function chargerSeancesGroupeesDepuisSupabase(
     seancesSpe = data ?? [];
   }
 
-  const { data: offresGroupe } = await supabase
-    .from('offres')
-    .select('ue_id, specialite_id, semestre')
-    .in('specialite_id', specialiteIds);
+  const offresGroupe = await lirePagine<any>((debut, fin) =>
+    supabase
+      .from('offres')
+      .select('id, ue_id, specialite_id, semestre')
+      .in('specialite_id', specialiteIds)
+      .order('id', { ascending: true })
+      .range(debut, fin)
+  );
   const specialiteParUe = new Map(
     (offresGroupe ?? []).map((o: any) => [o.ue_id, o.specialite_id])
   );
@@ -3413,12 +3452,14 @@ async function chargerSeancesGroupeesDepuisSupabase(
   const ueVersTronc = new Map<string, { troncCommunId: string; nom: string }>();
   const volumeHoraireParTronc = new Map<string, number>();
   if (ueIds.length > 0) {
-    const { data: liens } = await supabase
-      .from('troncs_communs_ues')
-      .select(
-        'tronc_commun_id, ue_id, tronc_commun:troncs_communs(nom), ue:ues(volume_horaire)'
-      )
-      .in('ue_id', ueIds);
+    const liens = await lireParLots<any>(ueIds, (lot) =>
+      supabase
+        .from('troncs_communs_ues')
+        .select(
+          'tronc_commun_id, ue_id, tronc_commun:troncs_communs(nom), ue:ues(volume_horaire)'
+        )
+        .in('ue_id', lot)
+    );
     const troncsDetectes = new Set<string>();
     for (const l of (liens ?? []) as any[]) {
       const specialiteId = specialiteParUe.get(l.ue_id);
@@ -3450,10 +3491,14 @@ async function chargerSeancesGroupeesDepuisSupabase(
     // à l'écran, et la propagation restait invisible tant qu'on n'allait
     // pas charger séparément le cycle/semestre de l'autre spécialité.
     if (troncsDetectes.size > 0) {
-      const { data: toutesLesUesDuTronc } = await supabase
-        .from('troncs_communs_ues')
-        .select('tronc_commun_id, ue_id')
-        .in('tronc_commun_id', Array.from(troncsDetectes));
+      const toutesLesUesDuTronc = await lireParLots<any>(
+        Array.from(troncsDetectes),
+        (lot) =>
+          supabase
+            .from('troncs_communs_ues')
+            .select('tronc_commun_id, ue_id')
+            .in('tronc_commun_id', lot)
+      );
       const troncParUeSoeur = new Map(
         (toutesLesUesDuTronc ?? []).map((l: any) => [l.ue_id, l.tronc_commun_id])
       );
@@ -3461,10 +3506,12 @@ async function chargerSeancesGroupeesDepuisSupabase(
         (id) => !specialiteParUe.has(id)
       );
       if (ueIdsSoeurs.length > 0) {
-        const { data: offresSoeurs } = await supabase
-          .from('offres')
-          .select('ue_id, specialite_id, semestre')
-          .in('ue_id', ueIdsSoeurs);
+        const offresSoeurs = await lireParLots<any>(ueIdsSoeurs, (lot) =>
+          supabase
+            .from('offres')
+            .select('ue_id, specialite_id, semestre')
+            .in('ue_id', lot)
+        );
         for (const o of (offresSoeurs ?? []) as any[]) {
           const troncId = troncParUeSoeur.get(o.ue_id);
           if (!troncId) continue;
@@ -3479,20 +3526,20 @@ async function chargerSeancesGroupeesDepuisSupabase(
 
     const troncIds = Array.from(specialitesParTronc.keys());
     if (troncIds.length > 0) {
-      const { data, error } = await supabase
-        .from('seances_edt')
-        .select(
-          `
+      seancesTronc = await lireParLots<any>(troncIds, (lot) =>
+        supabase
+          .from('seances_edt')
+          .select(
+            `
           id, jour, creneau, statut, tronc_commun_id, salle_id,
           tronc_commun:troncs_communs(nom),
           enseignant:enseignants(id, nom),
           salle:salles(code_salle)
         `
-        )
-        .in('tronc_commun_id', troncIds)
-        .eq('semaine', semaine);
-      if (error) throw error;
-      seancesTronc = data ?? [];
+          )
+          .in('tronc_commun_id', lot)
+          .eq('semaine', semaine)
+      );
     }
   }
 

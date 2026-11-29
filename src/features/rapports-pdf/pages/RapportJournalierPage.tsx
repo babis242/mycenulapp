@@ -14,6 +14,7 @@ import {
   type AbsenceJour,
   type RapportJournalier,
 } from '../api';
+import RapportJournalierImage from '../components/RapportJournalierImage';
 
 const CONTACT_PAR_DEFAUT = '697136820';
 const CLE_CONTACT = 'rapport_journalier_contact';
@@ -174,6 +175,40 @@ export default function RapportJournalierPage() {
                 )}
               </div>
             ))}
+          </div>
+
+          <div style={carte}>
+            <p style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>Image du rapport</p>
+            <p style={{ fontSize: 12, color: '#6b7280', fontWeight: 600, marginBottom: 12 }}>
+              Télécharge l’image ou partage-la directement dans WhatsApp.
+            </p>
+            <RapportJournalierImage
+              donnees={{
+                dateISO: date,
+                genereLe: new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }),
+                programmes: rapport.nbProgrammes,
+                effectues: rapport.nbEffectues,
+                justifiees: rapport.nbJustifiees,
+                nonJustifiees: rapport.nbNonJustifiees,
+                aVenir: rapport.nbAVenir,
+                annules: rapport.nbAnnules,
+                retards: rapport.retards.map((t) => ({
+                  enseignant: t.enseignant,
+                  minutes: t.minutes,
+                  cours: t.cours,
+                  specialite: t.specialite,
+                  creneau: t.creneau,
+                })),
+                absences: rapport.absences.map((a) => ({
+                  enseignant: a.enseignant,
+                  cours: a.cours,
+                  specialite: a.specialite,
+                  creneau: a.creneau,
+                  statut: a.statut,
+                  motif: a.motif,
+                })),
+              }}
+            />
           </div>
 
           <div style={carte}>
