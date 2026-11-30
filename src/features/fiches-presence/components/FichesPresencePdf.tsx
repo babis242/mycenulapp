@@ -1,9 +1,13 @@
 // src/features/fiches-presence/components/FichesPresencePdf.tsx
 //
+// Design : fond blanc, cases P/A discrètes par créneau, colonne « Récap.
+// semaine » (heures d'absence) et ligne « Signature de l'enseignant ».
+//
 // Fiches de présence (A4 paysage) : une fiche par spécialité, qui se
 // poursuit sur plusieurs pages si besoin (« Page 1/2 »). Le nombre de
 // lignes = nombre d'étudiants + quelques lignes libres (étudiants
 // arrivés en cours de route) — pas de remplissage fixe.
+import type React from 'react';
 import { creneauxFiables } from '../creneauxFiables';
 import { niveauDeSemestre } from '@/constants/enums';
 import { JOURS } from '@/constants/enums';
@@ -54,11 +58,33 @@ export function anneeAcademique(semaineISO: string): string {
   return lundi.getMonth() >= 8 ? `${y}/${y + 1}` : `${y - 1}/${y}`;
 }
 
-const MAX_LIGNES_PAGE = 22;
-const HAUTEUR_LIGNES_MM = 122; // zone du tableau sous l'en-tête
+const MAX_LIGNES_PAGE = 20;
+const HAUTEUR_LIGNES_MM = 86; // zone des lignes (hors en-tête de tableau et ligne de signature)
+const HAUTEUR_SIGNATURE_MM = 10;
+const LARG_NUM_MM = 8;
+const LARG_RECAP_MM = 20;
+const LARG_TOTALE_MM = 277;
 const SERIF = "'Times New Roman', Times, serif";
 
 const bord = '0.25mm solid #1f1f1f';
+
+// Petite case à cocher, volontairement discrète (gris clair).
+const caseStyle: React.CSSProperties = {
+  display: 'inline-block',
+  width: '2.8mm',
+  height: '2.8mm',
+  border: '0.2mm solid #9ca3af',
+  background: '#fff',
+  boxSizing: 'border-box',
+  verticalAlign: 'middle',
+};
+const lettreStyle: React.CSSProperties = {
+  fontSize: '6.5px',
+  fontWeight: 700,
+  color: '#6b7280',
+  verticalAlign: 'middle',
+  margin: '0 0.8mm 0 0.3mm',
+};
 
 export default function FichesPresencePdf({
   fiches,
@@ -74,6 +100,9 @@ export default function FichesPresencePdf({
   const niveauNumero = (niveauDeSemestre('standard', semestre) ?? '').replace(/[^0-9]/g, '');
   const niveauLabel = cycle && niveauNumero ? `${cycle.toUpperCase()} ${niveauNumero}` : null;
   const libelle = libelleSemaine(semaine);
+  const nbCellules = JOURS.length * creneaux.length;
+  const largNomMm = 90;
+  const largCelluleMm = (LARG_TOTALE_MM - LARG_NUM_MM - largNomMm - LARG_RECAP_MM) / nbCellules;
 
   // Découpage en pages : étudiants + lignes libres, 22 lignes max / page.
   const toutesLesPages: {
@@ -105,7 +134,7 @@ export default function FichesPresencePdf({
       {toutesLesPages.map((pg, idx) => {
         // Lignes un peu plus hautes quand il y en a peu (plus de place
         // pour signer), plafonnées pour rester sobres.
-        const hauteurLigne = Math.min(9, HAUTEUR_LIGNES_MM / pg.lignes.length);
+        const hauteurLigne = Math.min(6.5, HAUTEUR_LIGNES_MM / pg.lignes.length);
         return (
           <section
             key={`${pg.fiche.specialiteId}-${pg.index}`}
@@ -230,51 +259,47 @@ export default function FichesPresencePdf({
               }}
             >
               <colgroup>
-                <col style={{ width: '9.5mm' }} />
-                <col style={{ width: '28mm' }} />
-                <col style={{ width: '60mm' }} />
+                <col style={{ width: `${LARG_NUM_MM}mm` }} />
+                <col style={{ width: `${largNomMm}mm` }} />
                 {JOURS.flatMap((j) =>
                   creneaux.map((c) => (
-                    <col key={`${j}-${c}`} style={{ width: `${179.5 / (JOURS.length * creneaux.length)}mm` }} />
+                    <col key={`${j}-${c}`} style={{ width: `${largCelluleMm}mm` }} />
                   ))
                 )}
+                <col style={{ width: `${LARG_RECAP_MM}mm` }} />
               </colgroup>
               <thead>
                 <tr style={{ height: '6.5mm' }}>
-                  <th
-                    rowSpan={2}
-                    style={{ border: bord, background: '#f1f1f1', fontFamily: SERIF, fontStyle: 'italic', fontSize: '11px' }}
-                  >
+                  <th rowSpan={2} style={{ border: bord, background: '#fff', fontFamily: SERIF, fontStyle: 'italic', fontSize: '11px' }}>
                     N°
                   </th>
-                  <th
-                    rowSpan={2}
-                    style={{ border: bord, background: '#f1f1f1', fontFamily: SERIF, fontStyle: 'italic', fontSize: '12px' }}
-                  >
-                    Matricule
-                  </th>
-                  <th
-                    rowSpan={2}
-                    style={{ border: bord, background: '#f1f1f1', fontFamily: SERIF, fontStyle: 'italic', fontSize: '12px' }}
-                  >
+                  <th rowSpan={2} style={{ border: bord, background: '#fff', fontFamily: SERIF, fontStyle: 'italic', fontSize: '12px' }}>
                     Noms et Prénoms
                   </th>
                   {JOURS.map((j) => (
                     <th
                       key={j}
                       colSpan={creneaux.length}
-                      style={{ border: bord, background: '#f1f1f1', fontFamily: SERIF, fontStyle: 'italic', fontSize: '11px' }}
+                      style={{ border: bord, background: '#fff', fontFamily: SERIF, fontStyle: 'italic', fontSize: '11px' }}
                     >
                       {j}
                     </th>
                   ))}
+                  <th
+                    rowSpan={2}
+                    style={{ border: bord, background: '#fff', fontFamily: SERIF, fontStyle: 'italic', fontSize: '10px', lineHeight: 1.2 }}
+                  >
+                    Récap. semaine
+                    <br />
+                    <span style={{ fontSize: '8px' }}>Heures d'absence</span>
+                  </th>
                 </tr>
                 <tr style={{ height: '4.5mm' }}>
                   {JOURS.flatMap((j) =>
                     creneaux.map((c) => (
                       <th
                         key={`${j}-${c}`}
-                        style={{ border: bord, background: '#f7f7f7', fontFamily: SERIF, fontSize: '8px', padding: 0 }}
+                        style={{ border: bord, background: '#fff', fontFamily: SERIF, fontSize: '8px', padding: 0 }}
                       >
                         {c}
                       </th>
@@ -284,38 +309,65 @@ export default function FichesPresencePdf({
               </thead>
               <tbody>
                 {pg.lignes.map((nom, i) => (
-                  <tr
-                    key={i}
-                    style={{
-                      height: `${hauteurLigne}mm`,
-                      background: i % 2 === 1 ? '#fafafa' : '#fff',
-                    }}
-                  >
+                  <tr key={i} style={{ height: `${hauteurLigne}mm`, background: '#fff', lineHeight: 1 }}>
                     <td style={{ border: bord, textAlign: 'center', fontSize: '9.5px' }}>
                       {nom !== null ? pg.debut + i + 1 : ''}
-                    </td>
-                    <td style={{ border: bord, textAlign: 'center', fontSize: '9px', whiteSpace: 'nowrap', overflow: 'hidden' }}>
-                      {nom?.matricule ?? ''}
                     </td>
                     <td
                       style={{
                         border: bord,
                         padding: '0 2mm',
-                        fontSize: '10px',
+                        fontSize: '10.5px',
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
-                        textOverflow: 'ellipsis',
                       }}
                     >
                       {nom?.nom ?? ''}
                     </td>
                     {JOURS.flatMap((j) =>
-                      creneaux.map((c) => <td key={`${j}-${c}`} style={{ border: bord }} />)
+                      creneaux.map((c) => (
+                        <td key={`${j}-${c}`} style={{ border: bord, textAlign: 'center', whiteSpace: 'nowrap', padding: 0 }}>
+                          <span style={caseStyle} />
+                          <span style={lettreStyle}>P</span>
+                          <span style={caseStyle} />
+                          <span style={lettreStyle}>A</span>
+                        </td>
+                      ))
                     )}
+                    <td style={{ border: bord }} />
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr style={{ height: `${HAUTEUR_SIGNATURE_MM}mm` }}>
+                  <td
+                    colSpan={2}
+                    style={{
+                      border: bord,
+                      padding: '0 2mm',
+                      fontFamily: SERIF,
+                      fontStyle: 'italic',
+                      fontWeight: 700,
+                      fontSize: '11.5px',
+                    }}
+                  >
+                    Signature de l'enseignant
+                  </td>
+                  {JOURS.flatMap((j) =>
+                    creneaux.map((c) => <td key={`${j}-${c}`} style={{ border: bord }} />)
+                  )}
+                  <td style={{ border: bord, textAlign: 'center', fontFamily: SERIF, fontStyle: 'italic', fontSize: '10px' }}>
+                    Visa
+                  </td>
+                </tr>
+              </tfoot>
             </table>
+
+            <div style={{ marginTop: '1.5mm', fontSize: '9px', lineHeight: 1.2, color: '#444', fontFamily: 'Arial, Helvetica, sans-serif' }}>
+              <span style={caseStyle} /> <span style={lettreStyle}>P</span> Présent &nbsp;&nbsp;
+              <span style={caseStyle} /> <span style={lettreStyle}>A</span> Absent — cocher une case par créneau ·
+              Récap. : total des heures d'absence de la semaine
+            </div>
 
             {pg.total > 1 && (
               <div

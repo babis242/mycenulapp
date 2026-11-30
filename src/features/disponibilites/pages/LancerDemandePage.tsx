@@ -199,7 +199,12 @@ export default function LancerDemandePage() {
     if (ueIdsCochees.size === 0) return;
     setLancement(true);
     try {
-      const resultat = await lancerCampagne(Array.from(ueIdsCochees));
+      // On transmet les OFFRES cochées (une par spécialité) : seules celles
+      // non achevées sollicitent leur enseignant.
+      const offreIds = ues
+        .filter((u) => ueIdsCochees.has(u.ueId))
+        .map((u) => u.offreId);
+      const resultat = await lancerCampagne(offreIds);
       setSucces({ nbEnseignants: resultat.nbEnseignants });
     } finally {
       setLancement(false);

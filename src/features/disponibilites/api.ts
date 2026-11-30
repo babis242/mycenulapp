@@ -299,25 +299,70 @@ export async function listUEsPourCampagne(
 }
 
 export async function lancerCampagne(
-  ueIds: string[]
+  offreIdsCochees: string[]
 ): Promise<{ id: string; nbEnseignants: number }> {
-  // Récupère les offres correspondant aux UEs cochées, puis les enseignants
-  // actuellement attribués à ces offres.
-  const { data: offresData } = await supabase
-    .from('offres')
-    .select('id, ue_id')
-    .in('ue_id', ueIds);
-  const offreIds = (offresData ?? []).map((o) => o.id);
+  // On ne sollicite QUE les enseignants attribués à une offre (UE d'une
+  // spécialité/semestre précis) pas encore achevée. L'état « achevée » est
+  // recalculé ici avec la même règle que listUEsPourCampagne (heures
+  // réelles de l'offre, ou du tronc commun si l'UE en fait partie), pour ne
+  // pas dépendre uniquement de ce que la page a coché.
+  const offreIds: string[] = [];
+  if (offreIdsCochees.length > 0) {
+    const offresBrutes: any[] = [];
+    for (let i = 0; i < offreIdsCochees.length; i += 100) {
+      const { data, error } = await supabase
+        .from('offres')
+        .select('id, ue_id, ue:ues(volume_horaire)')
+        .in('id', offreIdsCochees.slice(i, i + 100));
+      if (error) throw error;
+      offresBrutes.push(...((data ?? []) as any[]));
+    }
 
-  const { data: attributionsData } = await supabase
-    .from('attributions')
-    .select('enseignant_id')
-    .in('offre_id', offreIds)
-    .eq('statut', 'actif');
+    const ueIds = Array.from(new Set(offresBrutes.map((o) => o.ue_id as string)));
+    const troncParUe = new Map<string, string>();
+    for (let i = 0; i < ueIds.length; i += 100) {
+      const { data, error } = await supabase
+        .from('troncs_communs_ues')
+        .select('ue_id, tronc_commun_id')
+        .in('ue_id', ueIds.slice(i, i + 100));
+      if (error) throw error;
+      for (const l of (data ?? []) as any[]) troncParUe.set(l.ue_id, l.tronc_commun_id);
+    }
 
-  const enseignantIds = Array.from(
-    new Set((attributionsData ?? []).map((a) => a.enseignant_id))
-  );
+    const heuresParOffre = await getHeuresReellesParOffre(
+      offresBrutes.map((o) => o.id)
+    );
+    const heuresParTronc = await getHeuresReellesParTronc(
+      Array.from(new Set(Array.from(troncParUe.values())))
+    );
+
+    for (const o of offresBrutes) {
+      const volume: number | null = o.ue?.volume_horaire ?? null;
+      const troncId = troncParUe.get(o.ue_id);
+      const heures = Math.max(
+        heuresParOffre.get(o.id) ?? 0,
+        troncId ? heuresParTronc.get(troncId) ?? 0 : 0
+      );
+      const terminee = volume != null && heures >= volume;
+      if (!terminee) offreIds.push(o.id);
+    }
+  }
+
+  const enseignantIdsSet = new Set<string>();
+  for (let i = 0; i < offreIds.length; i += 100) {
+    const { data: attributionsData } = await supabase
+      .from('attributions')
+      .select('enseignant_id')
+      .in('offre_id', offreIds.slice(i, i + 100))
+      .eq('statut', 'actif');
+    for (const a of attributionsData ?? []) {
+      if (a.enseignant_id) enseignantIdsSet.add(a.enseignant_id);
+    }
+  }
+  const enseignantIds = Array.from(enseignantIdsSet);
+  if (enseignantIds.length === 0) {
+    return { id: '', nbEnseignants: 0 };
+  }
 
   // Réutilise la campagne déjà active s'il y en a une — évite que deux
   // responsables demandant des disponibilités qui se recoupent créent
